@@ -61,10 +61,33 @@ on:
         required: false
         type: boolean
         default: false
+      dotnet-version:
+        description: ".NET SDK version e.g. '10.0.x'. When set, sets up .NET (NuGet cache keyed on Directory.Packages.props) for mixed TS + .NET Nx repos. Empty skips .NET."
+        required: false
+        type: string
+        default: ""
+      private-nuget-env-prefix:
+        description: "Env var prefix for NuGet credentials (must match NuGet.Config %{PREFIX}_USERNAME% / %{PREFIX}_TOKEN%). Needs dotnet-version."
+        required: false
+        type: string
+      affected-projects-filter:
+        description: "Nx project filter e.g. 'tag:lang:cs'. With nx-affected, sets the affected-projects output to the affected projects it matches."
+        required: false
+        type: string
     secrets:
       private-npm-auth-token:
         description: "Auth token for private NPM registry."
         required: false
+      nuget-auth-token:
+        description: "Token for private NuGet restore credentials ({PREFIX}_TOKEN). Defaults to GITHUB_TOKEN."
+        required: false
+      private-nuget-username:
+        description: "Username for private NuGet registry. Defaults to github.actor."
+        required: false
+    outputs:
+      affected-projects:
+        description: "JSON array of affected projects matching affected-projects-filter, e.g. '[\"My.Api\"]'. Empty when the filter is unset or the job was skipped."
+        value: ${{ jobs.checks.outputs.affected-projects }}
 
 # No `permissions` block: inherits the caller's token so `nx-affected` callers can grant
 # `actions: read` (nx-set-shas). Declaring it here would fail every caller that only grants
@@ -80,6 +103,8 @@ jobs:
     if: inputs.skip-draft-pr != true || github.event.pull_request.draft != true
     runs-on: ${{ fromJson(inputs.runs-on) }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
+    outputs:
+      affected-projects: ${{ steps.affected-projects.outputs.projects }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -106,6 +131,34 @@ jobs:
           node-version-file: ${{ inputs.node-version-file }}
           cache: ${{ inputs.package-manager }}
 
+      # Before any nx call: plugins such as @nx/dotnet need the SDK to build the project graph.
+      - name: Setup .NET
+        if: inputs.dotnet-version != ''
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ inputs.dotnet-version }}
+          cache: true
+          cache-dependency-path: "./Directory.Packages.props"
+
+      # Env via $GITHUB_ENV (not a job `env:` block) so callers without dotnet-version see no change.
+      - name: Configure .NET env
+        if: inputs.dotnet-version != ''
+        env:
+          PREFIX: ${{ inputs.private-nuget-env-prefix }}
+          NUGET_USERNAME: ${{ secrets.private-nuget-username || github.actor }}
+          NUGET_TOKEN: ${{ secrets.nuget-auth-token || secrets.GITHUB_TOKEN }}
+        run: |
+          {
+            echo "DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1"
+            echo "DOTNET_NOLOGO=true"
+            echo "DOTNET_CLI_TELEMETRY_OPTOUT=true"
+            if [[ -n "$PREFIX" ]]; then
+              echo "${PREFIX}_USERNAME=$NUGET_USERNAME"
+              echo "${PREFIX}_TOKEN=$NUGET_TOKEN"
+            fi
+          } >> "$GITHUB_ENV"
+          echo "::notice::dotnet version: $(dotnet --version)"
+
       - name: Configure private registry npm auth
         if: inputs.private-npm-registry != ''
         uses: sketch7/npm-auth-action@v1
@@ -127,6 +180,16 @@ jobs:
           else
             npm ci
           fi
+
+      - name: Affected projects (${{ inputs.affected-projects-filter }})
+        id: affected-projects
+        if: inputs.nx-affected && inputs.affected-projects-filter != ''
+        env:
+          FILTER: ${{ inputs.affected-projects-filter }}
+        run: |
+          PROJECTS=$(npx --no-install nx show projects --affected --projects "$FILTER" --json | tail -n 1)
+          echo "affected projects ($FILTER): $PROJECTS"
+          echo "projects=$PROJECTS" >> "$GITHUB_OUTPUT"
 
       - name: Format check (${{ inputs.fmt-check-script }})
         env:

@@ -55,23 +55,56 @@ Runs lint, build, and test. No publish, no version logic. Use on PRs and pushes.
 
 **Inputs**
 
-| Input                  | Default        | Description                                            |
-| ---------------------- | -------------- | ------------------------------------------------------ |
-| `node-version-file`    | `package.json` | File containing the Node version spec                  |
-| `package-manager`      | `npm`          | `npm` or `pnpm`                                        |
-| `private-npm-registry` | —              | Private registry URL; configures auth when set         |
-| `private-npm-scope`    | —              | Scope for private registry; auto-resolved when omitted |
-| `fmt-check-script`     | `fmt:check`    | Format-check script; skipped when absent               |
-| `lint-script`          | `lint`         | Lint script; skipped when absent                       |
-| `build-script`         | `build`        | Build script (required)                                |
-| `test-script`          | `test`         | Test script; skipped when absent                       |
-| `nx-affected`          | `false`        | Treeless clone + `nx-set-shas` for `nx affected`       |
+| Input                      | Default        | Description                                                                                    |
+| -------------------------- | -------------- | ---------------------------------------------------------------------------------------------- |
+| `node-version-file`        | `package.json` | File containing the Node version spec                                                          |
+| `package-manager`          | `npm`          | `npm` or `pnpm`                                                                                |
+| `private-npm-registry`     | —              | Private registry URL; configures auth when set                                                 |
+| `private-npm-scope`        | —              | Scope for private registry; auto-resolved when omitted                                         |
+| `fmt-check-script`         | `fmt:check`    | Format-check script; skipped when absent                                                       |
+| `lint-script`              | `lint`         | Lint script; skipped when absent                                                               |
+| `build-script`             | `build`        | Build script (required)                                                                        |
+| `test-script`              | `test`         | Test script; skipped when absent                                                               |
+| `nx-affected`              | `false`        | Treeless clone + `nx-set-shas` for `nx affected`                                               |
+| `dotnet-version`           | —              | .NET SDK to set up (mixed TS + .NET repos); none when empty                                    |
+| `private-nuget-env-prefix` | —              | NuGet credentials env prefix (`{PREFIX}_USERNAME` / `{PREFIX}_TOKEN`); needs `dotnet-version`  |
+| `affected-projects-filter` | —              | Nx project filter (e.g. `tag:lang:cs`) for the `affected-projects` output; needs `nx-affected` |
 
 Mono repos whose bare `build`/`test` also cover a .NET side can point node CI at the client scripts, e.g. `build-script: build:client` and `test-script: test:client`.
 
 Nx repos can set `nx-affected: true` and point the script inputs at `nx affected -t …` scripts. PRs compare against the merge-base with the target branch; pushes compare against the last successful run on the pushed branch, which needs `actions: read` in the caller's `permissions`. `node-ci.yml` inherits the caller's token permissions, so declare them in the calling workflow.
 
-**Secrets** `private-npm-auth-token`
+Mixed TS + .NET Nx repos (e.g. `@nx/dotnet`) set `dotnet-version`: it sets up the SDK before any nx call (Nx needs it to build the project graph), caches NuGet packages keyed on `Directory.Packages.props` and, with `private-nuget-env-prefix`, exports the private NuGet credentials like `dotnet-ci.yml`. The scripts then run both stacks' `nx affected` targets, so a PR that touches one side only runs that side's tasks. Set `affected-projects-filter` to get the affected projects matching it as a JSON array, e.g. to gate a slower job:
+
+```yaml
+jobs:
+  ci:
+    uses: sketch7/.github/.github/workflows/node-ci.yml@node-libs-v3
+    with:
+      nx-affected: true
+      dotnet-version: "10.0.x"
+      private-nuget-env-prefix: ARCANE_NUGET
+      affected-projects-filter: "tag:lang:cs"
+    secrets:
+      nuget-auth-token: ${{ secrets.NUGET_PAT }}
+  api-tests:
+    needs: ci
+    if: contains(needs.ci.outputs.affected-projects, '"My.Api.Test"')
+```
+
+**Secrets**
+
+| Secret                   | Description                                                                                               |
+| ------------------------ | --------------------------------------------------------------------------------------------------------- |
+| `private-npm-auth-token` | Auth token for the private NPM registry.                                                                  |
+| `nuget-auth-token`       | `{PREFIX}_TOKEN` for private NuGet restore (with `private-nuget-env-prefix`). Defaults to `GITHUB_TOKEN`. |
+| `private-nuget-username` | `{PREFIX}_USERNAME`. Defaults to `github.actor`.                                                          |
+
+**Outputs**
+
+| Output              | Description                                                                                       |
+| ------------------- | ------------------------------------------------------------------------------------------------- |
+| `affected-projects` | JSON array of affected projects matching `affected-projects-filter`; empty when unset or skipped. |
 
 ---
 
