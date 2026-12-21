@@ -59,6 +59,10 @@ on:
         required: false
         type: string
         default: "bump-patch"
+      nuget-user:
+        description: "nuget.org profile name (not email) owning a Trusted Publishing policy. When set, NuGet/login exchanges the job's OIDC token for a temporary API key used for the push instead of nuget-auth-token. Leave empty for other sources (e.g. GitHub Packages)."
+        required: false
+        type: string
     secrets:
       nuget-auth-token:
         description: "Auth token for NuGet source (also used for private NuGet restore credentials when private-nuget-env-prefix is set)."
@@ -174,9 +178,19 @@ jobs:
             --include-symbols -p:SymbolPackageFormat=snupkg \
             --no-build --no-restore
 
+      # Trusted Publishing: short-lived (1h) nuget.org key from the job's OIDC token, requested right before the push
+      - name: NuGet login (Trusted Publishing)
+        id: nuget-login
+        if: steps.version-builder.outputs.skip-publish != 'true' && inputs.nuget-user != ''
+        uses: NuGet/login@v1
+        with:
+          user: ${{ inputs.nuget-user }}
+
       - name: Publish
         if: steps.version-builder.outputs.skip-publish != 'true'
-        run: dotnet nuget push "./artifacts/*.nupkg" -k $NUGET_AUTH_TOKEN -s ${{ inputs.source-name || inputs.source-url }} --skip-duplicate
+        env:
+          NUGET_PUSH_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY || env.NUGET_AUTH_TOKEN }}
+        run: dotnet nuget push "./artifacts/*.nupkg" -k "$NUGET_PUSH_KEY" -s ${{ inputs.source-name || inputs.source-url }} --skip-duplicate
 
     outputs:
       version: ${{ steps.version-builder.outputs.version }}

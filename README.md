@@ -121,7 +121,7 @@ After a pre-release publish on `main`, force-pushes the current HEAD to a `relea
 
 | Input          | Required | Description                                               |
 | -------------- | -------- | --------------------------------------------------------- |
-| `base-version` | ✅        | e.g. `2.1.0`                                              |
+| `base-version` | ✅       | e.g. `2.1.0`                                              |
 | `title`        | —        | PR title override; defaults to `release: v{base-version}` |
 
 **Secrets**
@@ -144,7 +144,7 @@ Callers must serialize the entire publish/finalize flow per repository with `can
 | ----------------- | -------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `runs-on`         | —        | `"ubuntu-latest"` | JSON-encoded runner value passed to the release job, e.g. `"ubuntu-latest"` or `["blacksmith-4vcpu-ubuntu-2404"]`.                               |
 | `timeout-minutes` | —        | `15`              | Release job timeout in minutes.                                                                                                                  |
-| `version`         | ✅        | —                 | Published canonical SemVer without build metadata, e.g. `2.1.0` or `2.1.0-rc.5`; consumed verbatim. Prerelease state is derived from this value. |
+| `version`         | ✅       | —                 | Published canonical SemVer without build metadata, e.g. `2.1.0` or `2.1.0-rc.5`; consumed verbatim. Prerelease state is derived from this value. |
 
 **Outputs**
 
@@ -163,7 +163,7 @@ After a latest-major stable release, opens a PR for the released version's next 
 
 | Input              | Required | Default | Description                                         |
 | ------------------ | -------- | ------- | --------------------------------------------------- |
-| `released-version` | ✅        | —       | The just-released stable version e.g. `2.1.0`       |
+| `released-version` | ✅       | —       | The just-released stable version e.g. `2.1.0`       |
 | `default-branch`   | —        | `main`  | Branch to bump and target with the PR e.g. `master` |
 
 ---
@@ -199,18 +199,19 @@ The preflight reads live, paginated branch, tag, exact-tag, and GitHub Release s
 
 **Inputs**
 
-| Input                      | Default                               | Description                                                                                                                                               |
-| -------------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dotnet-version`           | `10.0.x`                              | .NET SDK version                                                                                                                                          |
-| `dotnet-cfg`               | `Release`                             | Build configuration e.g. `Release`, `Debug`.                                                                                                              |
-| `project-path`             | `./`                                  | Path to the project or mono repo sub-folder e.g. `./my-service`. Prepended to `solution-file` when resolving.                                             |
-| `source-url`               | `https://api.nuget.org/v3/index.json` | NuGet source URL passed to `setup-dotnet` for credential configuration.                                                                                   |
-| `source-name`              | —                                     | NuGet source name (from `NuGet.Config`) used for `dotnet nuget push -s`. Falls back to `source-url` when omitted.                                         |
-| `solution-file`            | —                                     | Solution or project file to build. When omitted, auto-resolved from `package.json#dotnetBuildSln`, then blank.                                            |
-| `private-nuget-env-prefix` | —                                     | Env var prefix for NuGet credentials (must match `NuGet.Config` `%{PREFIX}_USERNAME%` / `%{PREFIX}_TOKEN%`). When set, configures credentials.            |
-| `preid-branches`           | _(action default)_                    | Branch → preid mapping e.g. `main:rc,develop:dev`                                                                                                         |
-| `force-preid`              | `false`                               | Force preid even if branch doesn't match                                                                                                                  |
-| `on-version-conflict`      | `bump-patch`                          | `ignore`, `fail`, or `bump-patch` when a stable version's tag already exists. Passed through to `version-builder-action` (whose own default is `ignore`). |
+| Input                      | Default                               | Description                                                                                                                                                                                                                                                                                                             |
+| -------------------------- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dotnet-version`           | `10.0.x`                              | .NET SDK version                                                                                                                                                                                                                                                                                                        |
+| `dotnet-cfg`               | `Release`                             | Build configuration e.g. `Release`, `Debug`.                                                                                                                                                                                                                                                                            |
+| `project-path`             | `./`                                  | Path to the project or mono repo sub-folder e.g. `./my-service`. Prepended to `solution-file` when resolving.                                                                                                                                                                                                           |
+| `source-url`               | `https://api.nuget.org/v3/index.json` | NuGet source URL passed to `setup-dotnet` for credential configuration.                                                                                                                                                                                                                                                 |
+| `source-name`              | —                                     | NuGet source name (from `NuGet.Config`) used for `dotnet nuget push -s`. Falls back to `source-url` when omitted.                                                                                                                                                                                                       |
+| `solution-file`            | —                                     | Solution or project file to build. When omitted, auto-resolved from `package.json#dotnetBuildSln`, then blank.                                                                                                                                                                                                          |
+| `private-nuget-env-prefix` | —                                     | Env var prefix for NuGet credentials (must match `NuGet.Config` `%{PREFIX}_USERNAME%` / `%{PREFIX}_TOKEN%`). When set, configures credentials.                                                                                                                                                                          |
+| `preid-branches`           | _(action default)_                    | Branch → preid mapping e.g. `main:rc,develop:dev`                                                                                                                                                                                                                                                                       |
+| `force-preid`              | `false`                               | Force preid even if branch doesn't match                                                                                                                                                                                                                                                                                |
+| `on-version-conflict`      | `bump-patch`                          | `ignore`, `fail`, or `bump-patch` when a stable version's tag already exists. Passed through to `version-builder-action` (whose own default is `ignore`).                                                                                                                                                               |
+| `nuget-user`               | —                                     | nuget.org profile name (not email) owning a [Trusted Publishing](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing) policy. When set, `NuGet/login` swaps the job's OIDC token for a 1h API key used for the push instead of `nuget-auth-token`. Leave empty for other sources e.g. GitHub Packages. |
 
 **Secrets**
 
@@ -218,6 +219,8 @@ The preflight reads live, paginated branch, tag, exact-tag, and GitHub Release s
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `nuget-auth-token`       | Auth token for the NuGet publish source. Also used as `{PREFIX}_TOKEN` for private restore credentials. Defaults to `GITHUB_TOKEN`. |
 | `private-nuget-username` | Username for private NuGet registry. Defaults to `github.actor`.                                                                    |
+
+**Trusted Publishing (nuget.org).** Create the policy on nuget.org (Workflow File: the **calling** repo's workflow e.g. `cd.yml`, Environment empty unless the caller job uses one) and pass `nuget-user`, e.g. from an organization variable: `nuget-user: ${{ vars.NUGET_USER }}`. No `nuget-auth-token` secret is needed for the push. The caller job needs `id-token: write`.
 
 **Outputs** `version`, `baseVersion`, `isPrerelease`, `tag`, `majorVersion`
 
