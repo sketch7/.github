@@ -9,6 +9,7 @@ node-libs-v3:
 dotnet-libs-v3:
   - .github/workflows/dotnet-ci.yml
   - .github/workflows/dotnet-publish.yml
+  - .github/actions/nuget-trusted-push/action.yml
 release-v2:
   - .github/workflows/prepare-release.yml
   - .github/workflows/create-release.yml
