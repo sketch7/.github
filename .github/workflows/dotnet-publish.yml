@@ -59,10 +59,11 @@ on:
         required: false
         type: string
         default: "bump-patch"
-      nuget-user:
-        description: "nuget.org profile name (not email) owning a Trusted Publishing policy. When set, NuGet/login exchanges the job's OIDC token for a temporary API key used for the push instead of nuget-auth-token. Leave empty for other sources (e.g. GitHub Packages)."
+      nuget-trusted-publishing:
+        description: "nuget.org Trusted Publishing: pack only and upload the packages as the 'nuget-packages' artifact, for a push job in the caller's own workflow using the nuget-trusted-push action (NuGet only accepts the login from the caller's workflow, not from this reusable one)."
         required: false
-        type: string
+        type: boolean
+        default: false
     secrets:
       nuget-auth-token:
         description: "Auth token for NuGet source (also used for private NuGet restore credentials when private-nuget-env-prefix is set)."
@@ -86,6 +87,9 @@ on:
       majorVersion:
         description: "Major version number e.g. '1'."
         value: ${{ jobs.publish.outputs.majorVersion }}
+      skipPublish:
+        description: "'true' when nothing was published (e.g. the version already exists)."
+        value: ${{ jobs.publish.outputs.skipPublish }}
 
 env:
   DOTNET_SKIP_FIRST_TIME_EXPERIENCE: 1
@@ -178,19 +182,18 @@ jobs:
             --include-symbols -p:SymbolPackageFormat=snupkg \
             --no-build --no-restore
 
-      # Trusted Publishing: short-lived (1h) nuget.org key from the job's OIDC token, requested right before the push
-      - name: NuGet login (Trusted Publishing)
-        id: nuget-login
-        if: steps.version-builder.outputs.skip-publish != 'true' && inputs.nuget-user != ''
-        uses: NuGet/login@v1
-        with:
-          user: ${{ inputs.nuget-user }}
-
       - name: Publish
-        if: steps.version-builder.outputs.skip-publish != 'true'
-        env:
-          NUGET_PUSH_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY || env.NUGET_AUTH_TOKEN }}
-        run: dotnet nuget push "./artifacts/*.nupkg" -k "$NUGET_PUSH_KEY" -s ${{ inputs.source-name || inputs.source-url }} --skip-duplicate
+        if: steps.version-builder.outputs.skip-publish != 'true' && !inputs.nuget-trusted-publishing
+        run: dotnet nuget push "./artifacts/*.nupkg" -k $NUGET_AUTH_TOKEN -s ${{ inputs.source-name || inputs.source-url }} --skip-duplicate
+
+      - name: Upload packages (Trusted Publishing)
+        if: steps.version-builder.outputs.skip-publish != 'true' && inputs.nuget-trusted-publishing
+        uses: actions/upload-artifact@v7
+        with:
+          name: nuget-packages
+          path: ./artifacts/
+          if-no-files-found: error
+          retention-days: 1
 
     outputs:
       version: ${{ steps.version-builder.outputs.version }}
@@ -198,3 +201,4 @@ jobs:
       isPrerelease: ${{ steps.version-builder.outputs.isPrerelease }}
       tag: ${{ steps.version-builder.outputs.tag }}
       majorVersion: ${{ steps.version-builder.outputs.majorVersion }}
+      skipPublish: ${{ steps.version-builder.outputs.skip-publish }}

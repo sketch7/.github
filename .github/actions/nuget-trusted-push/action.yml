@@ -1,0 +1,41 @@
+name: NuGet Trusted Publishing push
+description: >
+  Pushes the packages packed by dotnet-publish.yml (nuget-trusted-publishing: true) to nuget.org with Trusted
+  Publishing. Use it in a job of the repo's own workflow: NuGet validates the OIDC token's job_workflow_ref against
+  the policy's repository, so the login cannot run inside the reusable workflow. The job needs id-token: write.
+
+inputs:
+  nuget-user:
+    description: "nuget.org profile name (not email) of the Trusted Publishing policy creator."
+    required: true
+  artifact-name:
+    description: "Artifact holding the .nupkg/.snupkg files."
+    required: false
+    default: "nuget-packages"
+  source-url:
+    description: "NuGet source to push to."
+    required: false
+    default: "https://api.nuget.org/v3/index.json"
+
+runs:
+  using: composite
+  steps:
+    - name: Download packages
+      uses: actions/download-artifact@v7
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ./nuget-packages
+
+    # short-lived (1h) API key from the job's OIDC token, requested right before the push
+    - name: NuGet login
+      id: login
+      uses: NuGet/login@v1
+      with:
+        user: ${{ inputs.nuget-user }}
+
+    - name: Push
+      shell: bash
+      env:
+        NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        SOURCE_URL: ${{ inputs.source-url }}
+      run: dotnet nuget push "./nuget-packages/*.nupkg" -k "$NUGET_API_KEY" -s "$SOURCE_URL" --skip-duplicate

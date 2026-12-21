@@ -19,12 +19,12 @@ Remove `is-prerelease` from release calls and `tag-tmpl` from publish/release ca
 
 Tags are updated automatically on push to `main` when a mapped path changes — see `.github/tag-map.yml`, the source of truth this table mirrors. Use [workflow_dispatch](https://github.com/sketch7/.github/actions/workflows/update-tags.yml) to manually update multiple tags at once.
 
-| Tag              | Workflows                                                         |
-| ---------------- | ----------------------------------------------------------------- |
-| `node-libs-v3`   | `node-ci.yml`, `node-publish.yml`                                 |
-| `dotnet-libs-v3` | `dotnet-ci.yml`, `dotnet-publish.yml`                             |
-| `release-v2`     | `prepare-release.yml`, `create-release.yml`, `node-bump-main.yml` |
-| `ci-tags-v1`     | `update-tags.yml` (this workflow, reusable via `workflow_call`)   |
+| Tag              | Workflows                                                          |
+| ---------------- | ------------------------------------------------------------------ |
+| `node-libs-v3`   | `node-ci.yml`, `node-publish.yml`                                  |
+| `dotnet-libs-v3` | `dotnet-ci.yml`, `dotnet-publish.yml`, `nuget-trusted-push` action |
+| `release-v2`     | `prepare-release.yml`, `create-release.yml`, `node-bump-main.yml`  |
+| `ci-tags-v1`     | `update-tags.yml` (this workflow, reusable via `workflow_call`)    |
 
 ```bash
 # manual fallback — move a single tag
@@ -199,19 +199,19 @@ The preflight reads live, paginated branch, tag, exact-tag, and GitHub Release s
 
 **Inputs**
 
-| Input                      | Default                               | Description                                                                                                                                                                                                                                                                                                             |
-| -------------------------- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dotnet-version`           | `10.0.x`                              | .NET SDK version                                                                                                                                                                                                                                                                                                        |
-| `dotnet-cfg`               | `Release`                             | Build configuration e.g. `Release`, `Debug`.                                                                                                                                                                                                                                                                            |
-| `project-path`             | `./`                                  | Path to the project or mono repo sub-folder e.g. `./my-service`. Prepended to `solution-file` when resolving.                                                                                                                                                                                                           |
-| `source-url`               | `https://api.nuget.org/v3/index.json` | NuGet source URL passed to `setup-dotnet` for credential configuration.                                                                                                                                                                                                                                                 |
-| `source-name`              | —                                     | NuGet source name (from `NuGet.Config`) used for `dotnet nuget push -s`. Falls back to `source-url` when omitted.                                                                                                                                                                                                       |
-| `solution-file`            | —                                     | Solution or project file to build. When omitted, auto-resolved from `package.json#dotnetBuildSln`, then blank.                                                                                                                                                                                                          |
-| `private-nuget-env-prefix` | —                                     | Env var prefix for NuGet credentials (must match `NuGet.Config` `%{PREFIX}_USERNAME%` / `%{PREFIX}_TOKEN%`). When set, configures credentials.                                                                                                                                                                          |
-| `preid-branches`           | _(action default)_                    | Branch → preid mapping e.g. `main:rc,develop:dev`                                                                                                                                                                                                                                                                       |
-| `force-preid`              | `false`                               | Force preid even if branch doesn't match                                                                                                                                                                                                                                                                                |
-| `on-version-conflict`      | `bump-patch`                          | `ignore`, `fail`, or `bump-patch` when a stable version's tag already exists. Passed through to `version-builder-action` (whose own default is `ignore`).                                                                                                                                                               |
-| `nuget-user`               | —                                     | nuget.org profile name (not email) owning a [Trusted Publishing](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing) policy. When set, `NuGet/login` swaps the job's OIDC token for a 1h API key used for the push instead of `nuget-auth-token`. Leave empty for other sources e.g. GitHub Packages. |
+| Input                      | Default                               | Description                                                                                                                                                                                                                                                    |
+| -------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dotnet-version`           | `10.0.x`                              | .NET SDK version                                                                                                                                                                                                                                               |
+| `dotnet-cfg`               | `Release`                             | Build configuration e.g. `Release`, `Debug`.                                                                                                                                                                                                                   |
+| `project-path`             | `./`                                  | Path to the project or mono repo sub-folder e.g. `./my-service`. Prepended to `solution-file` when resolving.                                                                                                                                                  |
+| `source-url`               | `https://api.nuget.org/v3/index.json` | NuGet source URL passed to `setup-dotnet` for credential configuration.                                                                                                                                                                                        |
+| `source-name`              | —                                     | NuGet source name (from `NuGet.Config`) used for `dotnet nuget push -s`. Falls back to `source-url` when omitted.                                                                                                                                              |
+| `solution-file`            | —                                     | Solution or project file to build. When omitted, auto-resolved from `package.json#dotnetBuildSln`, then blank.                                                                                                                                                 |
+| `private-nuget-env-prefix` | —                                     | Env var prefix for NuGet credentials (must match `NuGet.Config` `%{PREFIX}_USERNAME%` / `%{PREFIX}_TOKEN%`). When set, configures credentials.                                                                                                                 |
+| `preid-branches`           | _(action default)_                    | Branch → preid mapping e.g. `main:rc,develop:dev`                                                                                                                                                                                                              |
+| `force-preid`              | `false`                               | Force preid even if branch doesn't match                                                                                                                                                                                                                       |
+| `on-version-conflict`      | `bump-patch`                          | `ignore`, `fail`, or `bump-patch` when a stable version's tag already exists. Passed through to `version-builder-action` (whose own default is `ignore`).                                                                                                      |
+| `nuget-trusted-publishing` | `false`                               | nuget.org [Trusted Publishing](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing): pack only and upload the packages as the `nuget-packages` artifact; a job in the caller's own workflow pushes them with the `nuget-trusted-push` action. |
 
 **Secrets**
 
@@ -220,9 +220,28 @@ The preflight reads live, paginated branch, tag, exact-tag, and GitHub Release s
 | `nuget-auth-token`       | Auth token for the NuGet publish source. Also used as `{PREFIX}_TOKEN` for private restore credentials. Defaults to `GITHUB_TOKEN`. |
 | `private-nuget-username` | Username for private NuGet registry. Defaults to `github.actor`.                                                                    |
 
-**Trusted Publishing (nuget.org).** Create the policy on nuget.org (Workflow File: the **calling** repo's workflow e.g. `cd.yml`, Environment empty unless the caller job uses one) and pass `nuget-user`, e.g. from an organization variable: `nuget-user: ${{ vars.NUGET_USER }}`. No `nuget-auth-token` secret is needed for the push. The caller job needs `id-token: write`.
+**Trusted Publishing (nuget.org).** NuGet validates the OIDC token's `job_workflow_ref` against the policy's repository, so the login cannot run inside this reusable workflow. Pack here with `nuget-trusted-publishing: true` and push from a job in the caller's workflow (policy: the caller's repo and workflow file e.g. `cd.yml`, no environment):
 
-**Outputs** `version`, `baseVersion`, `isPrerelease`, `tag`, `majorVersion`
+```yaml
+publish:
+  uses: sketch7/.github/.github/workflows/dotnet-publish.yml@dotnet-libs-v3
+  with:
+    nuget-trusted-publishing: true
+
+push:
+  name: Push
+  needs: publish
+  if: needs.publish.outputs.skipPublish != 'true'
+  runs-on: ubuntu-latest
+  permissions:
+    id-token: write
+  steps:
+    - uses: sketch7/.github/.github/actions/nuget-trusted-push@dotnet-libs-v3
+      with:
+        nuget-user: ${{ vars.NUGET_USER }} # nuget.org profile name of the policy creator
+```
+
+**Outputs** `version`, `baseVersion`, `isPrerelease`, `tag`, `majorVersion`, `skipPublish`
 
 ---
 
