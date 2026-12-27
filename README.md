@@ -181,6 +181,7 @@ Runs `dotnet restore`, `dotnet build`, and `dotnet test`. No publish. A newer ru
 | `project-path`             | `./`      | Path to the project or mono repo sub-folder e.g. `./my-service`. Prepended to `solution-file` when resolving.                                  |
 | `solution-file`            | —         | Solution or project file to build. When omitted, auto-resolved from `package.json#dotnetBuildSln`, then blank.                                 |
 | `private-nuget-env-prefix` | —         | Env var prefix for NuGet credentials (must match `NuGet.Config` `%{PREFIX}_USERNAME%` / `%{PREFIX}_TOKEN%`). When set, configures credentials. |
+| `lint`                     | `false`   | Also fail on whitespace changes and on CA/IDE rules set to `warning` or higher in `.editorconfig`. They run inside the build, so no extra job. |
 
 **Secrets**
 
