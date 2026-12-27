@@ -46,6 +46,11 @@ on:
         required: false
         type: string
         default: ""
+      lint:
+        description: "Also fail on whitespace changes and on CA/IDE rules set to 'warning' or higher in .editorconfig. The rules run inside the build, so there is no separate analysis pass."
+        required: false
+        type: boolean
+        default: false
     secrets:
       nuget-auth-token:
         description: "Auth token for NuGet source (also used for private NuGet restore credentials when private-nuget-env-prefix is set)."
@@ -109,7 +114,15 @@ jobs:
         run: dotnet restore "$SLN" /p:Configuration=${{ inputs.dotnet-cfg }}
 
       - name: Build
-        run: dotnet build "$SLN" -c ${{ inputs.dotnet-cfg }} --no-restore
+        id: build
+        env:
+          LINT: ${{ inputs.lint }}
+        run: |
+          LINT_ARGS=()
+          if [[ "$LINT" == "true" ]]; then
+            LINT_ARGS=(-p:EnforceCodeStyleInBuild=true "-flp:LogFile=$RUNNER_TEMP/lint.log;WarningsOnly")
+          fi
+          dotnet build "$SLN" -c ${{ inputs.dotnet-cfg }} --no-restore "${LINT_ARGS[@]}"
 
       - name: Test
         id: test
@@ -119,6 +132,24 @@ jobs:
             FILTER_ARG="--filter ${{ inputs.test-filter }}"
           fi
           dotnet test "$SLN" -c ${{ inputs.dotnet-cfg }} --no-build --logger trx --results-directory ./TestResults/ $FILTER_ARG
+
+      # After the tests, and also when they fail, so one run reports both. Compiler (CS) warnings are not part of it.
+      - name: Lint
+        if: ${{ !cancelled() && inputs.lint && steps.build.outcome == 'success' }}
+        env:
+          PROJECT_PATH: ${{ inputs.project-path }}
+        run: |
+          STATUS=0
+          dotnet format whitespace "$PROJECT_PATH" --folder --verify-no-changes --exclude .nuget/ || STATUS=1
+          FINDINGS=$(sed -E 's/^[ 0-9:]+>//' "$RUNNER_TEMP/lint.log" | grep -E ': warning (CA|IDE)[0-9]+' | sort -u || true)
+          if [[ -n "$FINDINGS" ]]; then
+            echo "$FINDINGS"
+            STATUS=1
+          fi
+          if [[ $STATUS -ne 0 ]]; then
+            echo "::error::C# lint findings, listed above. 'dotnet format --severity warn' fixes most of them."
+          fi
+          exit $STATUS
 
       - name: Test Report
         uses: dorny/test-reporter@v3
